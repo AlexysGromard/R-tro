@@ -1,0 +1,43 @@
+name: Commits
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  conventional-commits:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Vérifier les messages de commit
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          TITRE_PR: ${{ github.event.pull_request.title }}
+        run: |
+          message="$RUNNER_TEMP/message"
+          echec=0
+          # En squash, le titre de la PR peut devenir le message de commit.
+          if [ -n "$TITRE_PR" ]; then
+            printf '%s\n' "$TITRE_PR" > "$message"
+            sh .githooks/commit-msg "$message" || echec=1
+          fi
+          # Après un push forcé, l'ancien commit peut être absent : on vérifie alors le dernier.
+          if git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            commits=$(git rev-list --no-merges "$BASE..$HEAD")
+          else
+            commits=$HEAD
+          fi
+          for commit in $commits; do
+            git log -1 --format=%B "$commit" > "$message"
+            sh .githooks/commit-msg "$message" || echec=1
+          done
+          exit "$echec"

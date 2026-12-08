@@ -1,0 +1,26 @@
+#!/bin/sh
+# Vérifie que le message suit Conventional Commits : type(portée)!: description
+# Usage : commit-msg <fichier contenant le message>
+
+types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+titre=$(grep -v '^#' "$1" | grep -m 1 '[^[:space:]]')
+
+# Messages générés par Git
+case "$titre" in
+  'Merge '* | 'Revert "'*) exit 0 ;;
+  'fixup! '* | 'squash! '* | 'amend! '*) [ -z "$CI" ] && exit 0 ;;
+esac
+
+if printf '%s\n' "$titre" | grep -Eq "^($types)(\([^()[:space:]]+\))?!?: [^[:space:]]"; then
+  exit 0
+fi
+
+cat >&2 <<FIN
+Message de commit refusé : « $titre »
+
+Format attendu : type(portée facultative): description
+Types acceptés : $(printf '%s' "$types" | sed 's/|/, /g')
+Exemples       : feat: ajoute la carte des trajets
+                 fix(collecte): reprend après une erreur réseau
+FIN
+exit 1
