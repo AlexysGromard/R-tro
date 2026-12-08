@@ -1,0 +1,317 @@
+# Rétro - Cahier des charges
+
+> Ce document est la référence du projet. Il vit dans le dépôt Git : toute évolution du besoin passe par une modification de ce fichier (commit ou pull request), et l'historique Git fait office de suivi des versions.
+
+---
+
+## Sommaire
+
+1. [Contexte](#1-contexte)
+2. [Objectifs](#2-objectifs)
+3. [Périmètre](#3-périmètre)
+4. [Utilisateurs et récits utilisateurs](#4-utilisateurs-et-récits-utilisateurs)
+5. [Exigences fonctionnelles](#5-exigences-fonctionnelles)
+6. [Exigences non fonctionnelles](#6-exigences-non-fonctionnelles)
+7. [Contraintes et hypothèses](#7-contraintes-et-hypothèses)
+8. [Architecture envisagée](#8-architecture-envisagée)
+9. [Risques](#9-risques)
+10. [Planning par jalons](#10-planning-par-jalons)
+11. [Critères d'acceptation](#11-critères-dacceptation)
+12. [Points ouverts](#12-points-ouverts)
+13. [Glossaire](#13-glossaire)
+14. [Références](#14-références)
+
+---
+
+## 1. Contexte
+
+Rétro s'adresse à tous les clients Renault dont la voiture est rattachée à un compte My Renault, quel que soit le modèle. Chacun y connecte son véhicule pour retrouver l'historique de ses trajets, suivre son kilométrage et déclencher quelques commandes à distance.
+
+Les données disponibles varient selon le modèle, l'équipement et les services connectés actifs : Rétro s'adapte à ce que chaque véhicule fournit.
+
+## 2. Objectifs
+
+| ID | Objectif |
+|---|---|
+| OBJ-1 | Permettre à chaque client de visualiser sur une carte l'historique de ses trajets. |
+| OBJ-2 | Suivre l'évolution du kilométrage dans le temps (jour, semaine, mois, année). |
+| OBJ-3 | Afficher la voiture en 3D, avec son état, et déclencher le klaxon et l'appel de phares depuis le site, si le véhicule le permet. |
+| OBJ-4 | Conserver les données de chaque utilisateur sur le long terme, en lui en laissant la maîtrise (export, suppression). |
+| OBJ-5 | Fonctionner avec tout véhicule Renault rattaché à un compte My Renault, sans installation technique pour l'utilisateur. |
+
+## 3. Périmètre
+
+### Dans le périmètre
+
+- Tout client Renault disposant d'un compte My Renault avec au moins un véhicule, quel que soit le modèle ou la motorisation.
+- Plusieurs utilisateurs, chacun pouvant suivre un ou plusieurs véhicules de son compte.
+- Adaptation des fonctions aux données et commandes disponibles pour chaque véhicule.
+- Stockage historisé des relevés et reconstitution des trajets.
+- Site web avec un espace privé par utilisateur : carte des trajets, suivi du kilométrage, vue 3D avec commandes.
+
+### Hors périmètre
+
+- Suivi GPS en temps réel ou tracé continu du trajet (l'API ne le permet pas).
+- Véhicules non rattachés à un compte My Renault.
+- Partage d'un véhicule ou de ses trajets entre utilisateurs.
+- Exploitation commerciale.
+- Commandes autres que le klaxon et l'appel de phares (verrouillage, climatisation, etc.).
+- Application mobile native (le site doit simplement être utilisable sur téléphone).
+
+## 4. Utilisateurs et récits utilisateurs
+
+Un seul profil : **le client Renault**, qui dispose d'un compte My Renault et d'au moins un véhicule rattaché, connecté depuis un ordinateur ou un téléphone.
+
+| ID | Récit utilisateur |
+|---|---|
+| US-1 | En tant que client, je veux voir mes trajets récents sur une carte pour savoir où je suis allé. |
+| US-2 | En tant que client, je veux filtrer les trajets par période pour retrouver un déplacement précis. |
+| US-3 | En tant que client, je veux voir mon kilométrage actuel et son évolution pour anticiper l'entretien et estimer mon kilométrage annuel. |
+| US-4 | En tant que client, je veux voir où est garée ma voiture en ce moment. |
+| US-5 | En tant que client, je veux voir ma voiture en 3D et faire klaxonner ou clignoter les phares pour la retrouver sur un parking. |
+| US-6 | En tant que client, je veux être le seul à pouvoir accéder à mes données et déclencher les commandes de ma voiture. |
+| US-7 | En tant que client, je veux créer un compte et connecter ma voiture My Renault simplement, sans compétence technique. |
+| US-8 | En tant que client, je veux choisir le véhicule affiché si j'en ai plusieurs. |
+| US-9 | En tant que client, je veux savoir quelles fonctions sont disponibles pour ma voiture. |
+| US-10 | En tant que client, je veux pouvoir déconnecter ma voiture, exporter mes données et supprimer mon compte. |
+
+## 5. Exigences fonctionnelles
+
+Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
+
+### 5.1 Collecte des données
+
+| ID | Exigence | Priorité |
+|---|---|---|
+| EF-01 | Pour chaque véhicule connecté, le backend relève à intervalle régulier (5 à 10 min, paramétrable) le kilométrage, la dernière position GPS et, si disponibles, l'autonomie, le niveau de carburant ou de batterie et l'état de verrouillage. | M |
+| EF-02 | Chaque relevé est horodaté, associé à son véhicule et enregistré dans la base de données de Rétro. | M |
+| EF-03 | Un relevé identique au précédent (même kilométrage, même position) n'est pas dupliqué ; seul l'horodatage de dernière vérification est mis à jour. | S |
+| EF-04 | En cas d'échec de collecte (cloud Renault indisponible, accès expiré), l'erreur est journalisée et la collecte reprend au cycle suivant, sans bloquer celle des autres véhicules. Si l'accès a expiré ou été révoqué, l'utilisateur est invité à reconnecter son compte. | M |
+
+### 5.2 Trajets
+
+| ID | Exigence | Priorité |
+|---|---|---|
+| EF-10 | Un trajet est détecté lorsque, entre deux relevés, le kilométrage augmente **et** la position change. | M |
+| EF-11 | Un trajet comporte : point de départ, point d'arrivée, heure de départ et d'arrivée estimées, distance (écart de kilométrage). | M |
+| EF-12 | La carte affiche les trajets sous forme de lignes entre départ et arrivée. | M |
+| EF-13 | La carte affiche un itinéraire routier probable calculé avec un moteur de routage (OSRM). | C |
+| EF-14 | L'utilisateur peut filtrer les trajets par période (aujourd'hui, semaine, mois, plage personnalisée). | S |
+| EF-15 | Un clic sur un trajet affiche son détail (heures, distance, adresses si géocodage disponible). | S |
+| EF-16 | La carte affiche la position actuelle du véhicule. | M |
+
+### 5.3 Kilométrage
+
+| ID | Exigence | Priorité |
+|---|---|---|
+| EF-20 | Le site affiche le kilométrage actuel et la date du dernier relevé. | M |
+| EF-21 | Le site affiche un graphique de l'évolution du kilométrage dans le temps. | M |
+| EF-22 | Le site affiche les distances parcourues par jour, semaine et mois. | S |
+| EF-23 | Le site affiche une projection du kilométrage annuel. | C |
+
+### 5.4 Vue 3D et commandes
+
+| ID | Exigence | Priorité |
+|---|---|---|
+| EF-30 | Le site affiche un modèle 3D de voiture manipulable (rotation, zoom) : modèle générique par défaut, modèle proche du véhicule si disponible. | S |
+| EF-31 | Un bouton déclenche l'appel de phares ; l'animation 3D allume les phares pendant quelques secondes. | S |
+| EF-32 | Un bouton déclenche le klaxon ; l'interface affiche un retour visuel (et sonore optionnel). | S |
+| EF-33 | Chaque commande demande une confirmation avant envoi. | M (si EF-31/32) |
+| EF-34 | L'état de verrouillage et des portes est reflété sur le modèle 3D, si les données sont disponibles pour le véhicule. | C |
+| EF-35 | L'interface indique clairement le résultat d'une commande (envoyée, échouée). | S |
+
+> L'API ne renvoie pas l'état réel des phares : l'animation 3D est déclenchée par la commande envoyée, pas par l'état du véhicule.
+
+### 5.5 Comptes et véhicules
+
+| ID | Exigence | Priorité |
+|---|---|---|
+| EF-40 | Un client peut créer un compte Rétro, se connecter et se déconnecter. | M |
+| EF-41 | L'utilisateur connecte son compte My Renault et choisit les véhicules à suivre. | M |
+| EF-42 | Rétro détecte les données et commandes disponibles pour chaque véhicule ; les fonctions indisponibles sont masquées ou signalées comme telles. | M |
+| EF-43 | L'utilisateur peut passer d'un véhicule à l'autre. | S |
+| EF-44 | L'utilisateur peut déconnecter son compte My Renault, ce qui arrête la collecte et supprime l'accès enregistré. | M |
+| EF-45 | L'utilisateur peut supprimer son compte et toutes ses données. | M |
+| EF-46 | L'utilisateur peut exporter ses relevés et ses trajets dans un format courant (CSV ou JSON). | S |
+
+## 6. Exigences non fonctionnelles
+
+### 6.1 Sécurité
+
+| ID | Exigence |
+|---|---|
+| ENF-01 | Les données et commandes sont accessibles uniquement après authentification, et chaque utilisateur n'accède qu'à ses propres véhicules. |
+| ENF-02 | Rétro ne conserve jamais le mot de passe My Renault ; seuls les jetons d'accès nécessaires à la collecte sont enregistrés, chiffrés. |
+| ENF-03 | Les jetons d'accès Renault restent exclusivement côté backend, jamais dans le navigateur ni dans les journaux. Les clés de chiffrement et autres secrets ne figurent jamais dans le dépôt Git. |
+| ENF-04 | L'accès demandé à Renault se limite aux données et commandes utilisées par Rétro, dans la mesure où le mode d'accès le permet. |
+| ENF-05 | Le backend n'expose que les appels nécessaires (lecture des données, klaxon, phares) : aucun relais générique vers le cloud Renault. |
+| ENF-06 | Les commandes sont limitées en fréquence pour chaque véhicule (par exemple une commande par minute). |
+| ENF-07 | Le site et les échanges avec le cloud Renault passent en HTTPS ; la base de données n'est pas exposée sur Internet. |
+
+### 6.2 Fiabilité et performance
+
+| ID | Exigence |
+|---|---|
+| ENF-10 | La fréquence de collecte respecte les limites du cloud Renault, par compte et pour l'ensemble des utilisateurs ; les appels sont répartis dans le temps. |
+| ENF-11 | Une indisponibilité du cloud Renault n'empêche pas la consultation de l'historique déjà collecté. |
+| ENF-12 | Les pages du site se chargent en moins de 2 s sur une connexion standard. |
+| ENF-13 | La base de données est sauvegardée régulièrement. |
+| ENF-14 | L'ajout d'utilisateurs et de véhicules ne nécessite ni modification du code ni configuration manuelle. |
+
+### 6.3 Ergonomie
+
+| ID | Exigence |
+|---|---|
+| ENF-20 | Le site est utilisable sur ordinateur et sur téléphone (responsive). |
+| ENF-21 | Chaque donnée affichée indique sa fraîcheur (« dernier relevé il y a X min »). |
+
+### 6.4 Juridique et propriété intellectuelle
+
+| ID | Exigence |
+|---|---|
+| ENF-30 | Le projet reste non commercial. |
+| ENF-31 | Le nom, le logo et l'identité visuelle n'utilisent pas les marques Renault ou My Renault, les noms de modèles ni le logo Renault. Ces noms ne servent qu'à indiquer la compatibilité, avec la mention que Rétro n'est pas un service officiel de Renault. |
+| ENF-32 | Les modèles 3D proviennent de sources dont la licence autorise cet usage dans un service ouvert au public ; aucun fichier CAO ou rendu interne Renault n'est utilisé. |
+| ENF-33 | Le projet est développé de manière indépendante, sans utiliser de ressources ni d'informations internes de Renault. |
+| ENF-34 | Les données de localisation sont des données personnelles traitées conformément au RGPD : information claire, base légale définie, durée de conservation limitée, droits d'accès, d'export et de suppression. Elles ne sont ni vendues ni partagées entre utilisateurs. |
+| ENF-35 | Le service publie des conditions d'utilisation et une politique de confidentialité avant son ouverture au public. |
+
+## 7. Contraintes et hypothèses
+
+### Contraintes
+
+- **Accès aux données Renault** : `renault-api` repose sur une API privée de Renault qui peut évoluer sans préavis et dont l'usage pour un service public reste à valider. Une voie officielle est à étudier en priorité (voir H-4).
+- **Véhicules hétérogènes** : les données et commandes disponibles dépendent du modèle, de l'équipement et des services connectés actifs.
+- **Pas de temps réel** : l'API fournit la dernière position connue, pas un flux GPS.
+- **Historique** : Rétro reconstitue l'historique à partir de ses propres relevés ; les trajets antérieurs à la connexion du véhicule ne sont pas disponibles.
+- **Infrastructure existante** : VPS OVH (Ubuntu, Docker).
+
+### Hypothèses à valider
+
+| ID | Hypothèse | Moyen de validation |
+|---|---|---|
+| H-1 | La position est mise à jour principalement à l'arrêt du véhicule, quel que soit le modèle. | Collecter pendant 1 à 2 semaines sur plusieurs modèles et analyser la fréquence de changement de position. |
+| H-2 | Un intervalle de 5 à 10 min suffit à distinguer les trajets courts consécutifs. | Comparer les trajets détectés avec les trajets réels des testeurs. |
+| H-3 | Les données et commandes disponibles peuvent être détectées automatiquement pour chaque véhicule. | Comparer les réponses obtenues pour plusieurs modèles et motorisations. |
+| H-4 | Un mode d'accès aux données Renault est techniquement et juridiquement utilisable pour un service ouvert à tous les clients. | Étudier le portail développeur, Data Solutions et le Data Act, puis les conditions d'usage de l'API utilisée par `renault-api` ; vérifier que les commandes sont couvertes. |
+
+## 8. Architecture envisagée
+
+```
+Navigateurs des clients ──HTTPS──▶ Rétro (VPS OVH, Docker)
+                                    ├─ Front : carte, graphiques, vue 3D
+                                    ├─ API backend (comptes, véhicules)
+                                    ├─ Collecteur (tâche périodique)
+                                    ├─ Connecteur Renault
+                                    └─ Base de données
+                                             │
+                                           HTTPS
+                                             │
+                                    Cloud Renault (My Renault)
+                                             │
+                                    Véhicules des clients
+```
+
+| Brique | Choix envisagé | Statut |
+|---|---|---|
+| Backend / API | Python, FastAPI | Envisagé |
+| Collecteur | Tâche planifiée dans le backend ou conteneur dédié | À décider |
+| Connecteur Renault | API officielle si disponible, sinon `renault-api` sous réserve de H-4 | À décider |
+| Base de données | SQLite (simple) ou PostgreSQL | À décider |
+| Carte | Leaflet + tuiles OpenStreetMap | Envisagé |
+| Itinéraires | OSRM (bonus) | Envisagé |
+| Graphiques | À choisir | À décider |
+| 3D | three.js (ou react-three-fiber) + modèles GLB | Envisagé |
+| Authentification | À choisir | À décider |
+| Déploiement | Docker Compose sur le VPS | Envisagé |
+
+### Accès aux véhicules
+
+- Chaque utilisateur autorise Rétro à accéder à son propre compte My Renault ; aucun équipement domotique n'est requis.
+- **Lecture** : le connecteur récupère la liste des véhicules, leurs capacités et leur état courant (kilométrage, position, verrouillage).
+- **Commandes** : le connecteur envoie le klaxon et l'appel de phares aux véhicules compatibles.
+- Le connecteur est isolé du reste du backend, afin de pouvoir changer de mode d'accès sans réécrire l'application.
+
+### Modèle de données (première version)
+
+- `utilisateurs` : `id`, `email`, `date_creation`.
+- `connexions_renault` : `id`, `utilisateur_id`, `jetons_chiffres`, `statut`, `expiration`.
+- `vehicules` : `id`, `connexion_id`, `identifiant_renault`, `modele`, `motorisation`, `capacites`.
+- `releves` : `id`, `vehicule_id`, `horodatage`, `kilometrage`, `latitude`, `longitude`, `autonomie`, `carburant`, `batterie`, `verrouillage`.
+- `trajets` : `id`, `vehicule_id`, `debut`, `fin`, `depart_lat`, `depart_lon`, `arrivee_lat`, `arrivee_lon`, `distance_km`, `releve_debut_id`, `releve_fin_id`.
+- `commandes` : `id`, `vehicule_id`, `horodatage`, `type` (klaxon / phares), `resultat`.
+
+## 9. Risques
+
+| ID | Risque | Impact | Probabilité | Parade |
+|---|---|---|---|---|
+| R-1 | Renault modifie ou bloque l'accès à son API et la collecte s'arrête pour tous les utilisateurs. | Élevé | Moyenne | Privilégier une voie officielle (H-4) ; connecteur isolé ; collecte tolérante aux pannes (EF-04) ; historique conservé. |
+| R-2 | Trajets mal détectés (position trop peu fréquente, trajets fusionnés). | Moyen | Moyenne | Valider H-1 et H-2 avant de développer la carte ; ajuster l'algorithme. |
+| R-3 | Le site ou les jetons d'accès sont compromis, exposant la position et les commandes des véhicules de nombreux clients. | Très élevé | Faible | ENF-01 à ENF-07 ; revue de sécurité avant l'ouverture. |
+| R-4 | Trop de requêtes vers le cloud Renault à mesure que le nombre d'utilisateurs augmente (blocage). | Élevé | Moyenne | ENF-10 ; ouverture progressive. |
+| R-5 | Modèles 3D introuvables ou de licence incompatible pour une partie de la gamme. | Faible | Élevée | Modèle générique par défaut (EF-30). |
+| R-6 | Aucun mode d'accès ne convient à un service ouvert au public. | Très élevé | À évaluer | Trancher H-4 dès J0, avant de développer le MVP. |
+| R-7 | Non-conformité au RGPD (données de localisation de tiers). | Élevé | Moyenne | ENF-34 et ENF-35 ; analyse d'impact à envisager avant l'ouverture. |
+| R-8 | Données absentes ou différentes selon les modèles. | Moyen | Élevée | EF-42 ; tests sur plusieurs modèles et motorisations. |
+
+## 10. Planning par jalons
+
+| Jalon | Contenu | Critère de fin |
+|---|---|---|
+| **J0 — Validation** | Choix du mode d'accès aux données Renault ; collecteur minimal testé sur plusieurs modèles avec des propriétaires volontaires. | 1 à 2 semaines de relevés ; H-1 à H-4 tranchées. |
+| **J1 — MVP** | Comptes utilisateurs, connexion à My Renault, choix des véhicules, kilométrage actuel et graphique, position actuelle, carte des trajets (lignes droites). Déploiement sur le VPS pour un groupe de testeurs. | Exigences M des sections 5.1 à 5.3 et 5.5 satisfaites. |
+| **J2 — Vue 3D** | Modèle 3D générique, commandes klaxon et phares avec confirmation et limite de fréquence. | EF-30 à EF-33 et EF-35 satisfaites. |
+| **J3 — Confort** | Filtres de période, détail des trajets, statistiques, export, passage d'un véhicule à l'autre. | Exigences S restantes satisfaites. |
+| **Ouverture au public** (après J3) | Conditions d'utilisation, politique de confidentialité, revue de sécurité, ouverture progressive. | Exigences des sections 6.1 et 6.4 satisfaites. |
+| **J4 — Bonus** | Itinéraires OSRM, projection annuelle, état des portes en 3D. | Exigences C. |
+
+## 11. Critères d'acceptation
+
+Le projet est considéré conforme quand :
+
+- un client peut créer son compte et connecter son véhicule sans aide ni installation technique ;
+- le service fonctionne sur plusieurs modèles et motorisations, et n'affiche que les fonctions disponibles pour chacun ;
+- un utilisateur ne peut ni consulter ni commander le véhicule d'un autre ;
+- la suppression d'un compte efface ses données et ses accès My Renault ;
+- pour un véhicule qui transmet sa position, après une semaine d'utilisation normale, chaque trajet réel d'au moins 1 km apparaît sur la carte avec un départ et une arrivée cohérents ;
+- le kilométrage affiché correspond à celui de l'application My Renault, à un relevé près ;
+- la consultation de l'historique fonctionne même quand le cloud Renault est indisponible ;
+- sur un véhicule compatible, un appui sur « Phares », après confirmation, fait clignoter les phares du véhicule et anime le modèle 3D ;
+- une seconde commande envoyée au même véhicule dans la minute est refusée ;
+- sans authentification, aucune page ni aucun appel d'API ne renvoie de donnée d'utilisateur ou de véhicule ;
+- le dépôt Git ne contient aucun secret (jeton, mot de passe).
+
+## 12. Points ouverts
+
+- [ ] Mode d'accès aux données Renault : API officielle, Data Act ou `renault-api` (bloquant, voir H-4) ?
+- [ ] Durée de conservation des données de localisation ?
+- [ ] Financement de l'hébergement si le nombre d'utilisateurs augmente ?
+- [ ] SQLite ou PostgreSQL ?
+- [ ] Framework front (HTML/JS simple, React, autre) ?
+- [ ] Méthode d'authentification ?
+- [ ] Nom de domaine et sous-domaine du site ?
+- [ ] Source et licence des modèles 3D ?
+- [ ] Géocodage inverse (adresses) : service et limites d'usage ?
+
+## 13. Glossaire
+
+| Terme | Définition |
+|---|---|
+| **My Renault** | Service en ligne et application de Renault auxquels le client rattache son véhicule. |
+| **Connecteur Renault** | Composant de Rétro qui dialogue avec le cloud Renault. |
+| **Capacités** | Données et commandes disponibles pour un véhicule donné. |
+| **renault-api** | Bibliothèque Python open source (hacf-fr) d'accès aux services My Renault ; non affiliée à Renault. |
+| **Data Act** | Règlement européen sur l'accès aux données générées par les produits connectés. |
+| **Gigya** | Service d'identité utilisé par My Renault pour l'authentification. |
+| **Kamereon** | Plateforme cloud de Renault qui expose les données du véhicule. |
+| **Relevé** | Photographie horodatée de l'état du véhicule collectée par Rétro. |
+| **Trajet** | Déplacement reconstitué entre deux relevés (kilométrage en hausse et position modifiée). |
+| **OSRM** | Moteur de calcul d'itinéraires open source basé sur OpenStreetMap. |
+| **MVP** | Première version minimale utilisable. |
+
+## 14. Références
+
+- Documentation de `renault-api` : https://renault-api.readthedocs.io/en/latest/
+- Portail développeur Renault Group : https://developer.renaultgroup.com/en/
+- Renault Group Data Solutions : https://datasolutions.renaultgroup.com/
+- FAQ Data Act Renault : https://www.renault.fr/faq-data-act.html
