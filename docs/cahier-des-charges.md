@@ -192,12 +192,12 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 |---|---|---|---|
 | H-1 | La position est mise à jour principalement à l'arrêt du véhicule, quel que soit le modèle. | Collecter pendant 1 à 2 semaines sur plusieurs modèles et analyser la fréquence de changement de position. | À vérifier avec le collecteur. |
 | H-2 | Un intervalle de 5 à 10 min suffit à distinguer les trajets courts consécutifs. | Comparer les trajets détectés avec les trajets réels des testeurs. | À vérifier avec le collecteur. |
-| H-3 | Les données et commandes disponibles peuvent être détectées automatiquement pour chaque véhicule. | Comparer les réponses obtenues pour plusieurs modèles et motorisations. | Confirmée pour la lecture : chaque donnée indisponible renvoie une erreur distincte (voir 7.3). À confirmer pour les commandes. |
+| H-3 | Les données et commandes disponibles peuvent être détectées automatiquement pour chaque véhicule. | Comparer les réponses obtenues pour plusieurs modèles et motorisations. | Confirmée pour la lecture : chaque donnée indisponible renvoie une erreur distincte (voir 7.3). Appel de phares confirmé ; klaxon à confirmer. |
 | H-4 | Un mode d'accès aux données Renault est techniquement et juridiquement utilisable pour un service ouvert à tous les clients. | Étudier le portail développeur, Data Solutions et le Data Act, puis les conditions d'usage de l'API utilisée par `renault-api` ; vérifier que les commandes sont couvertes. | Techniquement validée avec `renault-api` pour un véhicule ; juridiquement non tranchée. |
 
 ### 7.3 Résultats des tests
 
-Test du 9 décembre 2026 avec `outils/test_connexion.py` (`renault-api` 0.6.3), en lecture seule, sur un compte My Renault réel rattaché à deux véhicules.
+Tests du 9 décembre 2026 avec `outils/test_connexion.py` (`renault-api` 0.6.3), sur un compte My Renault réel rattaché à deux véhicules : lecture des données, puis appel de phares.
 
 | Véhicule | Données disponibles | Indisponibles |
 |---|---|---|
@@ -209,7 +209,8 @@ Constats :
 - Les données nécessaires au MVP (kilométrage, position, carburant, autonomie) sont disponibles pour la Clio VI.
 - Un compte peut contenir des véhicules qui ne transmettent rien : la liste des véhicules ne suffit pas, il faut tester leurs données (EF-42).
 - `renault-api` signale ces deux modèles comme non documentés et utilise des adresses par défaut, qui fonctionnent pour la Clio VI.
-- Le klaxon et l'appel de phares n'ont pas encore été testés sur ce véhicule ; ils fonctionnent sur une autre Clio VI d'après [hacf-fr/renault-api#2427](https://github.com/hacf-fr/renault-api/issues/2427).
+- L'appel de phares fonctionne sur la Clio VI : la commande est acceptée et exécutée par le véhicule.
+- Le klaxon n'a pas encore été testé sur ce véhicule ; il fonctionne sur une autre Clio VI d'après [hacf-fr/renault-api#2427](https://github.com/hacf-fr/renault-api/issues/2427).
 
 ## 8. Architecture envisagée
 
