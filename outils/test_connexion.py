@@ -16,6 +16,7 @@ Sécurité :
 Usage :
     uv run outils/test_connexion.py
     uv run outils/test_connexion.py --phares
+    uv run outils/test_connexion.py --phares --vehicule 1234   (compte à plusieurs voitures)
 """
 
 import argparse
@@ -135,9 +136,11 @@ async def principal(args: argparse.Namespace) -> int:
             print("Aucun véhicule trouvé sur ce compte.")
             return 1
 
+        descriptions = {}
         for vehicule in vehicules:
             details = await vehicule.get_details()
             description = f"{details.get_model_label()} ({details.get_model_code()})"
+            descriptions[vehicule.vin] = description
             print(f"Véhicule : {description}")
             print(f"  VIN : {masquer(vehicule.vin, args.precis)}")
             print(f"  Énergie : {details.get_energy_code()}")
@@ -165,15 +168,28 @@ async def principal(args: argparse.Namespace) -> int:
             print(f"  Données disponibles : {', '.join(disponibles) or 'aucune'}")
 
         if args.klaxon or args.phares:
-            if len(vehicules) > 1:
+            if args.vehicule:
+                choisis = [
+                    v
+                    for v in vehicules
+                    if v.vin.upper().endswith(args.vehicule.upper())
+                ]
+            else:
+                choisis = vehicules
+            if len(choisis) != 1:
+                fins = ", ".join(
+                    f"{descriptions[v.vin]} : {v.vin[-4:]}" for v in vehicules
+                )
                 print(
-                    "\nPlusieurs véhicules : les commandes ne sont envoyées qu'avec un seul."
+                    "\nPréciser la voiture avec --vehicule et les 4 derniers caractères "
+                    f"de son VIN ({fins})."
                 )
                 return 1
+            cible = choisis[0]
             if args.phares:
-                await commander(vehicules[0], description, "phares", args.precis)
+                await commander(cible, descriptions[cible.vin], "phares", args.precis)
             if args.klaxon:
-                await commander(vehicules[0], description, "klaxon", args.precis)
+                await commander(cible, descriptions[cible.vin], "klaxon", args.precis)
     return 0
 
 
@@ -201,7 +217,14 @@ def main() -> int:
         action="store_true",
         help="fait un appel de phares, après confirmation",
     )
+    parser.add_argument(
+        "--vehicule",
+        metavar="FIN_DU_VIN",
+        help="voiture qui reçoit la commande, si le compte en a plusieurs (4 derniers caractères du VIN)",
+    )
     args = parser.parse_args()
+    if args.vehicule and len(args.vehicule) < 4:
+        parser.error("--vehicule attend au moins les 4 derniers caractères du VIN")
     # Au niveau DEBUG, renault-api journalise les réponses complètes (VIN, position)
     logging.basicConfig(level=logging.WARNING)
     logging.getLogger("renault_api").setLevel(logging.WARNING)
