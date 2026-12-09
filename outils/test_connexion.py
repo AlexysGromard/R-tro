@@ -67,15 +67,24 @@ async def connecter(client: RenaultClient) -> None:
     session = client.session
     login = input("Identifiant My Renault (e-mail) : ").strip()
     mot_de_passe = getpass.getpass("Mot de passe (non affiché) : ")
+    if not login or not mot_de_passe:
+        raise SystemExit("Identifiant et mot de passe obligatoires.")
     try:
         await session.login(login, mot_de_passe)
     except PendingTwoFactorAuthenticationException:
         adresses = await session.get_two_factor_auth_emails()
+        if not adresses:
+            raise SystemExit(
+                "Vérification en deux étapes demandée, mais aucune adresse e-mail n'est disponible."
+            )
         choix = adresses[0]
         if len(adresses) > 1:
             for i, adresse in enumerate(adresses, 1):
                 print(f"  {i}. {adresse.obfuscated}")
-            choix = adresses[int(input("Adresse pour recevoir le code : ")) - 1]
+            numero = input("Adresse pour recevoir le code (numéro) : ").strip()
+            while not (numero.isdigit() and 1 <= int(numero) <= len(adresses)):
+                numero = input(f"Numéro entre 1 et {len(adresses)} : ").strip()
+            choix = adresses[int(numero) - 1]
         await session.request_two_factor_auth_code(choix.id)
         print(f"Code envoyé à {choix.obfuscated}.")
         while True:
@@ -87,14 +96,15 @@ async def connecter(client: RenaultClient) -> None:
                 break
             except InvalidVerificationCodeException:
                 print("Code incorrect, réessayez.")
-    finally:
-        del mot_de_passe
 
 
-async def commander(vehicule, action: str) -> None:
+async def commander(vehicule, description: str, action: str, precis: bool) -> None:
     nom = {"klaxon": "faire klaxonner", "phares": "faire un appel de phares"}[action]
-    print(f"\nLa voiture va vraiment {nom}.")
-    if input('Tapez "oui" pour confirmer : ').strip().lower() != "oui":
+    print(f"\n{description} (VIN {masquer(vehicule.vin, precis)}) va vraiment {nom}.")
+    if (
+        input('Tapez "oui" pour confirmer, autre chose pour annuler : ').strip().lower()
+        != "oui"
+    ):
         print("Commande annulée.")
         return
     try:
@@ -105,7 +115,8 @@ async def commander(vehicule, action: str) -> None:
 
 
 async def principal(args: argparse.Namespace) -> int:
-    async with aiohttp.ClientSession() as web:
+    # Délai maximal par requête, pour ne jamais rester bloqué
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as web:
         client = RenaultClient(websession=web, locale=args.locale)
         try:
             await connecter(client)
@@ -126,7 +137,8 @@ async def principal(args: argparse.Namespace) -> int:
 
         for vehicule in vehicules:
             details = await vehicule.get_details()
-            print(f"Véhicule : {details.get_model_label()} ({details.get_model_code()})")
+            description = f"{details.get_model_label()} ({details.get_model_code()})"
+            print(f"Véhicule : {description}")
             print(f"  VIN : {masquer(vehicule.vin, args.precis)}")
             print(f"  Énergie : {details.get_energy_code()}")
             disponibles = []
@@ -139,7 +151,9 @@ async def principal(args: argparse.Namespace) -> int:
                 disponibles.append(nom)
                 if nom == "cockpit":
                     print(f"  Kilométrage : {donnees.totalMileage} km")
-                    print(f"  Carburant : {donnees.fuelQuantity} l, autonomie {donnees.fuelAutonomy} km")
+                    print(
+                        f"  Carburant : {donnees.fuelQuantity} l, autonomie {donnees.fuelAutonomy} km"
+                    )
                 elif nom == "location":
                     print(
                         f"  Position : {position(donnees.gpsLatitude, args.precis)}, "
@@ -152,21 +166,41 @@ async def principal(args: argparse.Namespace) -> int:
 
         if args.klaxon or args.phares:
             if len(vehicules) > 1:
-                print("\nPlusieurs véhicules : les commandes ne sont envoyées qu'avec un seul.")
+                print(
+                    "\nPlusieurs véhicules : les commandes ne sont envoyées qu'avec un seul."
+                )
                 return 1
             if args.phares:
-                await commander(vehicules[0], "phares")
+                await commander(vehicules[0], description, "phares", args.precis)
             if args.klaxon:
-                await commander(vehicules[0], "klaxon")
+                await commander(vehicules[0], description, "klaxon", args.precis)
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Teste la connexion d'une voiture à My Renault.")
-    parser.add_argument("--locale", default="fr_FR", help="pays du compte My Renault (défaut : fr_FR)")
-    parser.add_argument("--precis", action="store_true", help="affiche le VIN complet et la position exacte")
-    parser.add_argument("--klaxon", action="store_true", help="fait klaxonner la voiture, après confirmation")
-    parser.add_argument("--phares", action="store_true", help="fait un appel de phares, après confirmation")
+    parser = argparse.ArgumentParser(
+        description="Teste la connexion d'une voiture à My Renault.",
+        # Pas d'abréviation : « --k » ne doit pas valoir « --klaxon »
+        allow_abbrev=False,
+    )
+    parser.add_argument(
+        "--locale", default="fr_FR", help="pays du compte My Renault (défaut : fr_FR)"
+    )
+    parser.add_argument(
+        "--precis",
+        action="store_true",
+        help="affiche le VIN complet et la position exacte",
+    )
+    parser.add_argument(
+        "--klaxon",
+        action="store_true",
+        help="fait klaxonner la voiture, après confirmation",
+    )
+    parser.add_argument(
+        "--phares",
+        action="store_true",
+        help="fait un appel de phares, après confirmation",
+    )
     args = parser.parse_args()
     # Au niveau DEBUG, renault-api journalise les réponses complètes (VIN, position)
     logging.basicConfig(level=logging.WARNING)
@@ -178,6 +212,11 @@ def main() -> int:
         return 130
     except RenaultException as exc:
         print(f"Erreur Renault : {erreur(exc)}")
+        return 1
+    except (aiohttp.ClientError, TimeoutError) as exc:
+        print(
+            f"Erreur réseau : {type(exc).__name__}. Vérifiez la connexion Internet et réessayez."
+        )
         return 1
 
 
