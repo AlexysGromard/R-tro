@@ -117,7 +117,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 | EF-31 | Un bouton déclenche l'appel de phares ; l'animation 3D allume les phares pendant quelques secondes. | S |
 | EF-32 | Un bouton déclenche le klaxon ; l'interface affiche un retour visuel (et sonore optionnel). | S |
 | EF-33 | Chaque commande demande une confirmation avant envoi. | M (si EF-31/32) |
-| EF-34 | L'état de verrouillage et des portes est reflété sur le modèle 3D, si les données sont disponibles pour le véhicule. | C |
+| EF-34 | L'état de verrouillage et des portes est reflété sur le modèle 3D, si les données sont disponibles pour le véhicule (ce n'est pas le cas de la Clio VI, voir 7.3). | C |
 | EF-35 | L'interface indique clairement le résultat d'une commande (envoyée, échouée). | S |
 
 > L'API ne renvoie pas l'état réel des phares : l'animation 3D est déclenchée par la commande envoyée, pas par l'état du véhicule.
@@ -128,7 +128,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 |---|---|---|
 | EF-40 | Un client peut créer un compte Rétro, se connecter et se déconnecter. | M |
 | EF-41 | L'utilisateur connecte son compte My Renault et choisit les véhicules à suivre. | M |
-| EF-42 | Rétro détecte les données et commandes disponibles pour chaque véhicule ; les fonctions indisponibles sont masquées ou signalées comme telles. | M |
+| EF-42 | Rétro détecte les données et commandes disponibles pour chaque véhicule ; les fonctions indisponibles sont masquées ou signalées comme telles. Un véhicule du compte qui ne transmet aucune donnée est affiché comme non connecté, sans bloquer les autres. | M |
 | EF-43 | L'utilisateur peut passer d'un véhicule à l'autre. | S |
 | EF-44 | L'utilisateur peut déconnecter son compte My Renault, ce qui arrête la collecte et supprime l'accès enregistré. | M |
 | EF-45 | L'utilisateur peut supprimer son compte et toutes ses données. | M |
@@ -178,7 +178,7 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 
 ## 7. Contraintes et hypothèses
 
-### Contraintes
+### 7.1 Contraintes
 
 - **Accès aux données Renault** : `renault-api` repose sur une API privée de Renault qui peut évoluer sans préavis et dont l'usage pour un service public reste à valider. Une voie officielle est à étudier en priorité (voir H-4).
 - **Véhicules hétérogènes** : les données et commandes disponibles dépendent du modèle, de l'équipement et des services connectés actifs.
@@ -186,14 +186,30 @@ Priorités : **M** = indispensable (MVP), **S** = souhaitable, **C** = bonus.
 - **Historique** : Rétro reconstitue l'historique à partir de ses propres relevés ; les trajets antérieurs à la connexion du véhicule ne sont pas disponibles.
 - **Infrastructure existante** : VPS OVH (Ubuntu, Docker).
 
-### Hypothèses à valider
+### 7.2 Hypothèses à valider
 
-| ID | Hypothèse | Moyen de validation |
+| ID | Hypothèse | Moyen de validation | Statut |
+|---|---|---|---|
+| H-1 | La position est mise à jour principalement à l'arrêt du véhicule, quel que soit le modèle. | Collecter pendant 1 à 2 semaines sur plusieurs modèles et analyser la fréquence de changement de position. | À vérifier avec le collecteur. |
+| H-2 | Un intervalle de 5 à 10 min suffit à distinguer les trajets courts consécutifs. | Comparer les trajets détectés avec les trajets réels des testeurs. | À vérifier avec le collecteur. |
+| H-3 | Les données et commandes disponibles peuvent être détectées automatiquement pour chaque véhicule. | Comparer les réponses obtenues pour plusieurs modèles et motorisations. | Confirmée pour la lecture : chaque donnée indisponible renvoie une erreur distincte (voir 7.3). À confirmer pour les commandes. |
+| H-4 | Un mode d'accès aux données Renault est techniquement et juridiquement utilisable pour un service ouvert à tous les clients. | Étudier le portail développeur, Data Solutions et le Data Act, puis les conditions d'usage de l'API utilisée par `renault-api` ; vérifier que les commandes sont couvertes. | Techniquement validée avec `renault-api` pour un véhicule ; juridiquement non tranchée. |
+
+### 7.3 Résultats des tests
+
+Test du 9 décembre 2026 avec `outils/test_connexion.py` (`renault-api` 0.6.3), en lecture seule, sur un compte My Renault réel rattaché à deux véhicules.
+
+| Véhicule | Données disponibles | Indisponibles |
 |---|---|---|
-| H-1 | La position est mise à jour principalement à l'arrêt du véhicule, quel que soit le modèle. | Collecter pendant 1 à 2 semaines sur plusieurs modèles et analyser la fréquence de changement de position. |
-| H-2 | Un intervalle de 5 à 10 min suffit à distinguer les trajets courts consécutifs. | Comparer les trajets détectés avec les trajets réels des testeurs. |
-| H-3 | Les données et commandes disponibles peuvent être détectées automatiquement pour chaque véhicule. | Comparer les réponses obtenues pour plusieurs modèles et motorisations. |
-| H-4 | Un mode d'accès aux données Renault est techniquement et juridiquement utilisable pour un service ouvert à tous les clients. | Étudier le portail développeur, Data Solutions et le Data Act, puis les conditions d'usage de l'API utilisée par `renault-api` ; vérifier que les commandes sont couvertes. |
+| Clio VI, essence (modèle CL61VP, énergie GASLN) | Kilométrage, carburant restant, autonomie, position GPS avec date du relevé | Verrouillage, état de la batterie, climatisation, pression des pneus, démarrage à distance (`notFound`) |
+| Twingo II, diesel (code X442BI) | Aucune | Toutes : accès refusé (`lkcd-authorization.failure`), véhicule sans services connectés |
+
+Constats :
+
+- Les données nécessaires au MVP (kilométrage, position, carburant, autonomie) sont disponibles pour la Clio VI.
+- Un compte peut contenir des véhicules qui ne transmettent rien : la liste des véhicules ne suffit pas, il faut tester leurs données (EF-42).
+- `renault-api` signale ces deux modèles comme non documentés et utilise des adresses par défaut, qui fonctionnent pour la Clio VI.
+- Le klaxon et l'appel de phares n'ont pas encore été testés sur ce véhicule ; ils fonctionnent sur une autre Clio VI d'après [hacf-fr/renault-api#2427](https://github.com/hacf-fr/renault-api/issues/2427).
 
 ## 8. Architecture envisagée
 
@@ -312,6 +328,7 @@ Le projet est considéré conforme quand :
 ## 14. Références
 
 - Documentation de `renault-api` : https://renault-api.readthedocs.io/en/latest/
+- Test d'une Clio VI avec `renault-api` : https://github.com/hacf-fr/renault-api/issues/2427
 - Portail développeur Renault Group : https://developer.renaultgroup.com/en/
 - Renault Group Data Solutions : https://datasolutions.renaultgroup.com/
 - FAQ Data Act Renault : https://www.renault.fr/faq-data-act.html
